@@ -28,6 +28,12 @@
 - 修复后必测：`wbs-vault.py status`、账号数/误标数/token 有效性、daemon.log `logon pass done`、watchdog `ok: N healthy`。
 - 涉及封存链路：完整跑一次 seal → unseal 循环。
 
+## 4.5 隔离回归口径（v2.1.0 起）
+
+- 任何对三件套或技能脚本的改动，必须先在隔离 STORE 用合成账号数据跑回归，禁止直接在真实 `~/.buddy-switch` 试错。
+- 验证三层：① 静态 `py_compile`；② 单元回归（bug 复现 + seal→unseal→seal 闭环、版本解析、网络故障/404、push 参数）；③ 端到端（独立子进程 babysitter + 仿真客户端真实 Win32 窗口/WM_NULL 探测 + 真实 DPAPI，覆盖首次登录、崩溃残留、卡死两击、登录态分类、崩溃循环保护）。
+- 排除规则：`code=-1` / `error sending request` 是网络层失败，不是凭据失效；不得据此打 `needs_relogin`。
+
 ## 5. 沉淀（防复发）
 
 1. 新配方/新脆弱点追加到 `references/repair-recipes.md` / `vault-suite.md`。

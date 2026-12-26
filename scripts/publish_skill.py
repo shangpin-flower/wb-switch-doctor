@@ -117,9 +117,14 @@ def create_repo(token, repo, desc, private=False):
     code, data = api("POST", "/user/repos", token,
                      {"name": name, "description": desc, "private": private,
                       "auto_init": False})
-    if code in (201, 422):  # 422 = name already exists，视作成功
-        log(f"REPO: {repo} 就绪 (http {code})")
+    if code == 201:
+        log(f"REPO: {repo} 就绪 (http 201)")
         return True
+    if code == 422:
+        msg = json.dumps(data, ensure_ascii=False).lower()
+        if "already exists" in msg or "name already taken" in msg:
+            log(f"REPO: {repo} 就绪 (http 422, 已存在)")
+            return True
     log(f"ERROR: 建仓失败 http {code}: {json.dumps(data, ensure_ascii=False)[:200]}")
     return False
 
@@ -138,7 +143,25 @@ def publish(cfg, token):
             return 3
     with tempfile.TemporaryDirectory(prefix="wbsd-publish-") as tmp:
         wt = Path(tmp) / "worktree"
-        wt.mkdir()
+        url = f"https://github.com/{repo}.git"
+        # 基于远端 HEAD 增量提交，避免每次新建孤立历史导致只能强推
+        r = run_git(["clone", "--depth=1", "--branch", branch, url, str(wt)], str(tmp))
+        if r.returncode == 0 and wt.exists():
+            # 清掉远端旧文件，只保留 manifest 声明的当前文件集合
+            for item in wt.iterdir():
+                if item.name == ".git":
+                    continue
+                if item.is_dir():
+                    shutil.rmtree(item)
+                else:
+                    item.unlink()
+        else:
+            wt.mkdir()
+            for args in (["init", "-b", branch], ["remote", "add", "origin", url]):
+                rr = run_git(args, str(wt))
+                if rr.returncode != 0:
+                    log(f"ERROR: git {' '.join(args[:2])} 失败: {(rr.stderr or '').strip()[:200]}")
+                    return 4
         missing = []
         for f in files:
             src = SKILL_DIR / f
@@ -151,16 +174,16 @@ def publish(cfg, token):
         if missing:
             log(f"WARN: 本地缺失，跳过: {','.join(missing)}")
         for args in (
-            ["init", "-b", branch],
-            ["add", "."],
+            ["add", "-A"],
             ["-c", "user.name=wb-switch-doctor", "-c", "user.email=noreply@github.com",
-             "commit", "-m", "publish: " + time.strftime("%Y-%m-%d %H:%M")],
-            ["remote", "add", "origin", f"https://github.com/{repo}.git"],
-            ["push", "-u", "origin", branch, "--force"],
+             "commit", "-m", "publish: " + time.strftime("%Y-%m-%d %H:%M"), "--allow-empty"],
+            ["push", "-u", "origin", branch],
         ):
             r = run_git(args, str(wt))
             if r.returncode != 0:
                 log(f"ERROR: git {' '.join(args[:2])} 失败: {(r.stderr or '').strip()[:200]}")
+                if args[0] == "push":
+                    log("HINT: 远程存在本地没有的提交，请先在仓库侧核对并合并，禁止自动强推覆盖历史")
                 return 4
     log(f"OK: 已发布 {len(files)} 个文件 -> github.com/{repo}@{branch}")
     return 0

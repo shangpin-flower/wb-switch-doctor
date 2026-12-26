@@ -1,5 +1,6 @@
 ---
 name: wb-switch-doctor
+version: 2.1.0
 description: BuddySwitch / workbuddy-switch（CodeBuddy·Trae·Qoder 多账号切换器）本机诊断与修复。当用户反馈账号无法切换、提示"需重新登录"、账号红标、应用无法启动、切了但没生效、token 刷新失败，或要求升级/迁移账号库时使用。触发词：wb-switch、BuddySwitch、账号切换、多账号、needs_relogin、切换失效、账号库、vault。
 ---
 
@@ -56,6 +57,15 @@ bug 修复全流程见 `references/bugfix-workflow.md`。
 ## 每日版本同步（scripts/check_and_sync.py）
 
 - 用途：每天对比本机 `BuddySwitch/buddy-switch-rust.exe` 内嵌版本与上游 `NextAgentX/qoder-trae-workbuddy-switch` 最新 release。
-- 退出码：0=已是最新；10=发现新版且安装包已下载到工作区（按 repair-recipes.md 升级配方执行升级）；2=本机版本无法判定；3=发现新版但无 Windows 资产；1=网络/其他错误。
+- 退出码：0=已是最新；10=发现新版且安装包已下载到 `~/.buddy-switch/downloads`（按 repair-recipes.md 升级配方执行升级）；2=本机版本无法判定；3=上游版本无法解析或发现新版但无 Windows 资产；1=网络/其他错误。
 - 日志：`~/.buddy-switch/sync.log`。
+- 版本号兼容上游两种格式：2026 及以前 `<YYYY>.<M>.<DHHMM>`，2027 起 `<YYYY>.<M><DD>.<HHMM>`（统一解析为数值元组比较）。
 - 升级时务必同步检查：三件套常量（wbs-vault.py/watchdog/daemon 的 STORE/APP/IMG）、launch.cmd 的 APP 指向、安装程序新建的裸 exe 快捷方式（.lnk）。
+
+## v2.1.0 维护要点（2026-12-26）
+
+- **故障分类**：`code=-1` / `error sending request` 属网络层失败，不写入 `needs_relogin`；仅 `invalid_grant` / `revoked` / 401 为真失效。
+- **封存安全**：密文自校验前移（失败保留原密文与明文）；`unseal` 不再生成 `.aside` 明文副本；`seal` 清理历史 `.aside`；`wait_healthy` 不再被其他 pid 误判；babysitter 存活时不重复 spawn。
+- **发布安全**：`publish_skill.py` 基于远端 HEAD 增量提交，快进推送，禁止 `--force`；`sync_skill.py` 区分 404 与网络故障，断网返回 3 并快速熔断。
+- **性能**：进程枚举改用 Toolhelp32Snapshot，健康轮询按需读内存，exe 版本扫描改流式分块；`status`/`check` 输出口径不变。
+- **验证口径**：隔离复现 12/12、回归 37/37、端到端（含登录/断线重连）24/24；测试只在隔离目录使用合成数据，绝不触碰真实账号库与登录页面。
